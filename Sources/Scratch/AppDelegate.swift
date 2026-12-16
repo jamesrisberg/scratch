@@ -8,8 +8,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panel: PanelController!
     private var statusItem: NSStatusItem!
     private var control: ControlHost!
-    static let toggleHotKey = HUDHotKey(key: "n", modifiers: ["control", "option"])
-    static let pasteHotKey = HUDHotKey(key: "v", modifiers: ["control", "option", "shift"])
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         HUDEditMenu.install(appName: "Scratch")
@@ -31,13 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             control.router.menuProvider = { [weak self] in self?.statusItem?.menu }
             // The menuBar.consumed opt-out lives in <home>/menubar.json, so SCRATCH_HOME isolates it.
             HUDStatusItemPolicy.attach(statusItem, appID: control.manifest.id, store: .home(ScratchEnvironment.baseDirectory))
-            if ScratchEnvironment.hotKeysEnabled {
-                if HUDHotKeyCenter.shared.register(Self.toggleHotKey, onPress: { [weak self] in self?.panel.toggle() }) == nil {
-                    model.show("⌃⌥N is taken by another app; use the menu bar icon", error: true)
-                }
-                if HUDHotKeyCenter.shared.register(Self.pasteHotKey, onPress: { [weak self] in self?.pasteToScratch() }) == nil {
-                    model.show("⌃⌥⇧V is taken by another app", error: true)
-                }
+            // Shortcuts are the manifest's `commands`. MacHUD hosts them while running; on its
+            // own, Scratch registers its defaults and runs them through its router.
+            let hotKeys = HUDCommandHotKeys.attach(HUDCommandRunner(router: control.router),
+                                                   enabled: ScratchEnvironment.hotKeysEnabled)
+            if hotKeys.failed.contains("toggle") {
+                model.show("⌃⌥N is taken by another app; use the menu bar icon", error: true)
+            } else if hotKeys.failed.contains("paste-inbox") {
+                model.show("⌃⌥⇧V is taken by another app", error: true)
             }
         }
         // `--select <id>`: start on that pad (used with --snapshot).
@@ -65,26 +64,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         panel.show()
         return true
-    }
-
-    /// ⌃⌥⇧V: the clipboard's text (or file paths) onto the inbox pad, and a glimpse of it.
-    /// Reads the pasteboard only; never writes it.
-    private func pasteToScratch() {
-        let pb = NSPasteboard.general
-        var text = pb.string(forType: .string)
-        if text?.isEmpty ?? true,
-           let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            text = urls.map(\.path).joined(separator: "\n")
-        }
-        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            model.show("Nothing to paste: the clipboard has no text", error: true)
-            if model.settings.inboxShowsPanel { panel.showBriefly() }
-            return
-        }
-        let pad = model.appendToInbox(text)
-        model.select(pad.id)
-        model.show("Added to Inbox (\(TextStats(text).summary))")
-        if model.settings.inboxShowsPanel { panel.showBriefly() }
     }
 
     // MARK: - Status item
@@ -142,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func togglePanel() { panel.toggle() }
-    @objc private func pasteFromMenu() { pasteToScratch() }
+    @objc private func pasteFromMenu() { control.pasteClipboardToInbox() }
     @objc private func newPad() {
         if panel.mode != .full { panel.setMode(.full, takeFocus: true) }
         panel.show()

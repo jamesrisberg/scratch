@@ -157,4 +157,75 @@ final class ControlHostTests: XCTestCase {
         XCTAssertEqual(ControlHost.builtinManifest, bundled)
         XCTAssertEqual(bundled.panel(id: "pad")?.kind, .hover)
     }
+
+    func testSearchVerbReturnsMatchingPadsAndHonoursLimit() throws {
+        let groceries = model.newPad(body: "Groceries\nmilk, eggs, bread", select: false)
+        let recipe = model.newPad(body: "Pancakes\nflour and milk", select: false)
+
+        let hello = send("hello", [:])
+        let verbs = try XCTUnwrap(hello["verbs"] as? [String])
+        XCTAssertTrue(verbs.contains(HUDControlRouter.searchVerb))
+
+        let reply = send("search", ["q": "milk", "limit": "5"])
+        XCTAssertEqual(reply["ok"] as? Bool, true, "\(reply)")
+        let raw = try XCTUnwrap(reply["results"] as? [[String: Any]])
+        let results = try raw.map(HUDSearchResult.decode)
+        XCTAssertEqual(results.count, 2)
+        XCTAssertEqual(Set(results.map(\.id)), Set(["pad-\(groceries.id)", "pad-\(recipe.id)"]))
+        for row in results {
+            XCTAssertNil(row.problem)
+            XCTAssertEqual(row.kind, "pad")
+            XCTAssertEqual(row.action, "open")
+            XCTAssertNotNil(row.args["id"])
+            let score = try XCTUnwrap(row.score)
+            XCTAssertTrue((0...1).contains(score))
+        }
+
+        // Exact title match ranks above body match.
+        let titleReply = send("search", ["q": "Groceries", "limit": "5"])
+        let titleRows = try XCTUnwrap(titleReply["results"] as? [[String: Any]]).map(HUDSearchResult.decode)
+        XCTAssertEqual(titleRows.first?.id, "pad-\(groceries.id)")
+        XCTAssertEqual(titleRows.first?.score, 1.0)
+
+        // Limit caps results.
+        let capped = send("search", ["q": "", "limit": "1"])
+        XCTAssertEqual((capped["results"] as? [[String: Any]])?.count, 1)
+
+        // Bad limit is rejected by router.
+        XCTAssertEqual(send("search", ["q": "milk", "limit": "0"])["ok"] as? Bool, false)
+    }
+
+    func testPasteInboxFromPasteboard() throws {
+        let pb = NSPasteboard(name: NSPasteboard.Name("scratch.tests.\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.setString("quick note from clipboard", forType: .string)
+
+        let pad = control.pasteClipboardToInbox(from: pb)
+        XCTAssertNotNil(pad)
+        XCTAssertTrue(model.store.pad(Pad.inboxID)?.body.contains("quick note from clipboard") == true)
+    }
+
+    func testCommandHotKeysReportsManifestShortcutsInHello() throws {
+        var chords: [HUDHotKey] = []
+        var nextID: UInt32 = 1
+        let fake = HUDCommandHotKeys.Registrar(
+            register: { key, _, _ in chords.append(key); defer { nextID += 1 }; return nextID },
+            unregister: { _ in }
+        )
+        let hostFile = dir.appendingPathComponent("host.json")
+        let keys = HUDCommandHotKeys(runner: HUDCommandRunner(router: control.router),
+                                     enabled: true, hostURL: hostFile, registrar: fake)
+        control.router.commandHotKeys = keys
+        keys.evaluate()
+
+        let hello = send("hello", [:])
+        let state = try XCTUnwrap(HUDCommandHotKeys.State(reply: hello))
+        XCTAssertEqual(state.registered, ["toggle", "paste-inbox"])
+        XCTAssertFalse(state.hosted)
+        XCTAssertEqual(chords.map(\.canonical), [
+            HUDHotKey(key: "n", modifiers: ["control", "option"]).canonical,
+            HUDHotKey(key: "v", modifiers: ["control", "option", "shift"]).canonical,
+        ])
+    }
 }

@@ -12,8 +12,55 @@
       "defaultSize": [560, 400],
       "compactSize": [360, 44],
       "capabilities": ["acceptsFileDrop", "acceptsTextDrop"],
-      "verbs": ["show", "hide", "toggle", "frame", "mode", "append", "new", "open", "list", "get", "clear", "drop"],
+      "verbs": ["show", "hide", "toggle", "frame", "mode", "append", "new", "open", "list", "get", "clear", "paste-inbox", "drop"],
       "settingsSchema": "settings.json"
     }
-  ]
+  ],
+  "commands": [
+    {
+      "id": "toggle",
+      "title": "Show Scratch",
+      "help": "Show or hide the Scratch pad panel.",
+      "panel": "pad",
+      "hotkey": {"key": "n", "modifiers": ["control", "option"]},
+      "keywords": ["notes", "pad", "scratchpad"]
+    },
+    {
+      "id": "paste-inbox",
+      "title": "Paste Clipboard to Scratch Inbox",
+      "help": "Append the current clipboard text or file paths to the Inbox pad.",
+      "action": "paste-inbox",
+      "hotkey": {"key": "v", "modifiers": ["control", "option", "shift"]},
+      "keywords": ["clipboard", "inbox", "paste"]
+    },
+    {
+      "id": "new",
+      "title": "New Scratch Pad",
+      "help": "Create a new scratch pad and open it.",
+      "action": "new",
+      "args": {"show": "1", "focus": "1"},
+      "input": {"arg": "title", "placeholder": "Pad title (optional)"},
+      "keywords": ["note", "pad", "create"]
+    },
+    {
+      "id": "append",
+      "title": "Append to Scratch Inbox",
+      "help": "Append a note to the timestamped Inbox pad.",
+      "action": "append",
+      "args": {"show": "1"},
+      "input": {"arg": "text", "placeholder": "Text to append"},
+      "keywords": ["inbox", "note", "jot", "log"]
+    },
+    {
+      "id": "clear",
+      "title": "Clear Current Scratch Pad",
+      "help": "Empty the selected scratch pad's body (undoable).",
+      "action": "clear",
+      "confirm": true,
+      "keywords": ["empty", "erase", "pad"]
+    }
+  ],
+  "search": {
+    "title": "Scratch pads"
+  }
 }

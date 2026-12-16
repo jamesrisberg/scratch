@@ -8,8 +8,8 @@ import ScratchKit
 @MainActor
 final class ControlHost: HUDPanelHost {
     static let panelID = "pad"
-    static let actions = ["append", "new", "open", "list", "get", "clear", "drop", "show", "hide", "toggle"]
-    static let verbs = ["show", "hide", "toggle", "frame", "mode", "append", "new", "open", "list", "get", "clear", "drop"]
+    static let actions = ["append", "new", "open", "list", "get", "clear", "paste-inbox", "drop", "show", "hide", "toggle"]
+    static let verbs = ["show", "hide", "toggle", "frame", "mode", "append", "new", "open", "list", "get", "clear", "paste-inbox", "drop"]
 
     /// Used when running outside a bundle (e.g. `swift run`); mirrors Sources/Scratch/Resources/machud.json.
     static let builtinManifest = HUDManifest(id: "xyz.machud.scratch", name: "Scratch", socket: "scratch", panels: [
@@ -17,7 +17,26 @@ final class ControlHost: HUDPanelHost {
                           defaultSize: HUDSize(PanelController.fullSize), compactSize: HUDSize(PanelController.compactSize),
                           capabilities: ["acceptsFileDrop", "acceptsTextDrop"],
                           verbs: verbs, settingsSchema: "settings.json", kind: .hover, order: 1),
-    ])
+    ], commands: [
+        HUDCommand(id: "toggle", title: "Show Scratch", help: "Show or hide the Scratch pad panel.",
+                   panel: panelID, hotkey: HUDHotKey(key: "n", modifiers: ["control", "option"]),
+                   keywords: ["notes", "pad", "scratchpad"]),
+        HUDCommand(id: "paste-inbox", title: "Paste Clipboard to Scratch Inbox",
+                   help: "Append the current clipboard text or file paths to the Inbox pad.",
+                   action: "paste-inbox", hotkey: HUDHotKey(key: "v", modifiers: ["control", "option", "shift"]),
+                   keywords: ["clipboard", "inbox", "paste"]),
+        HUDCommand(id: "new", title: "New Scratch Pad", help: "Create a new scratch pad and open it.",
+                   action: "new", args: ["show": "1", "focus": "1"],
+                   input: HUDCommand.Input(arg: "title", placeholder: "Pad title (optional)"),
+                   keywords: ["note", "pad", "create"]),
+        HUDCommand(id: "append", title: "Append to Scratch Inbox", help: "Append a note to the timestamped Inbox pad.",
+                   action: "append", args: ["show": "1"],
+                   input: HUDCommand.Input(arg: "text", placeholder: "Text to append"),
+                   keywords: ["inbox", "note", "jot", "log"]),
+        HUDCommand(id: "clear", title: "Clear Current Scratch Pad",
+                   help: "Empty the selected scratch pad's body (undoable).",
+                   action: "clear", confirm: true, keywords: ["empty", "erase", "pad"]),
+    ], search: HUDSearchSpec(title: "Scratch pads"))
 
     let manifest: HUDManifest
     let server: HUDSocketServer
@@ -37,6 +56,9 @@ final class ControlHost: HUDPanelHost {
         server = HUDSocketServer(path: HUDSocket.path(for: ScratchEnvironment.socketName(default: manifest.socket)),
                                  label: "scratch.socket")
         router = HUDControlRouter(host: self, server: server, manifest: manifest)
+        router.searchHandler = { [weak self] query, reply in
+            reply(self?.searchResults(for: query) ?? [])
+        }
     }
 
     func start() {
@@ -185,15 +207,20 @@ final class ControlHost: HUDPanelHost {
                 let text = args["text"] ?? ""
                 let title = args["title"].flatMap { $0.isEmpty ? nil : $0 }
                 let pad = model.newPad(body: text, title: title, select: true)
-                if Self.flag(args["show"]) { panel.show(takeFocus: false) }
+                if Self.flag(args["show"]) { panel.show(takeFocus: Self.flag(args["focus"])) }
                 done(["ok": true, "pad": Self.summary(pad)])
             case "open":
                 guard let id = args["id"], !id.isEmpty else { throw HUDControlError.invalid("id= required") }
                 guard model.store.pad(id) != nil else { throw HUDControlError.invalid("no pad \(id)") }
                 model.select(id)
                 if panel.mode == .parked { panel.setMode(.full) }
-                panel.show(takeFocus: false)
+                panel.show(takeFocus: Self.flag(args["focus"]))
                 done(["ok": true, "pad": Self.summary(model.store.pad(id)!)])
+            case "paste-inbox":
+                guard let pad = pasteClipboardToInbox() else {
+                    throw HUDControlError.invalid("nothing to paste: the clipboard has no text")
+                }
+                done(["ok": true, "pad": Self.summary(pad)])
             case "clear":
                 let id = args["id"].flatMap { $0.isEmpty ? nil : $0 } ?? model.selectedID ?? ""
                 guard let pad = model.clear(id) else { throw HUDControlError.invalid(id.isEmpty ? "id= required" : "no pad \(id)") }
@@ -221,6 +248,86 @@ final class ControlHost: HUDPanelHost {
         } catch {
             done(["ok": false, "error": "\(error)"])
         }
+    }
+
+    // MARK: - Clipboard & Search
+
+    /// Reads clipboard text (or file paths) and appends it to the Inbox pad, showing a brief
+    /// glimpse when `inboxShowsPanel` is enabled. Reads the pasteboard only; never writes it.
+    @discardableResult
+    func pasteClipboardToInbox(from pasteboard: NSPasteboard = .general) -> Pad? {
+        var text = pasteboard.string(forType: .string)
+        if text?.isEmpty ?? true,
+           let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            text = urls.map(\.path).joined(separator: "\n")
+        }
+        guard let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            model.show("Nothing to paste: the clipboard has no text", error: true)
+            if model.settings.inboxShowsPanel { panel.showBriefly() }
+            return nil
+        }
+        let pad = model.appendToInbox(text)
+        model.select(pad.id)
+        model.show("Added to Inbox (\(TextStats(text).summary))")
+        if model.settings.inboxShowsPanel { panel.showBriefly() }
+        return pad
+    }
+
+    /// Answers MacHUD's `search` verb with matching pads (HUDKit contract 0.6).
+    func searchResults(for query: HUDSearchQuery) -> [HUDSearchResult] {
+        let trimmed = query.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pads = model.store.search(trimmed)
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        let terms = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        return pads.prefix(query.limit).enumerated().map { index, pad in
+            let subtitle: String?
+            let score: Double?
+            if trimmed.isEmpty {
+                subtitle = Self.previewLine(of: pad)
+                score = nil
+            } else {
+                subtitle = PadStore.snippet(pad.body, query: trimmed, width: 80) ?? Self.previewLine(of: pad)
+                let base: Double
+                if pad.title.compare(trimmed, options: options) == .orderedSame {
+                    base = 1.0
+                } else if pad.title.range(of: trimmed, options: options.union(.anchored)) != nil {
+                    base = 0.92
+                } else if terms.allSatisfy({ pad.title.range(of: $0, options: options) != nil }) {
+                    base = 0.85
+                } else {
+                    base = 0.65
+                }
+                score = max(0, min(1, base - min(0.05, Double(index) * 0.005)))
+            }
+            return HUDSearchResult(
+                id: "pad-\(pad.id)",
+                title: pad.title,
+                subtitle: subtitle,
+                kind: "pad",
+                symbol: "note.text",
+                action: "open",
+                args: ["id": pad.id, "focus": "1"],
+                score: score
+            )
+        }
+    }
+
+    private static func previewLine(of pad: Pad) -> String? {
+        let lines = pad.body
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else { return nil }
+        let candidate: String?
+        if pad.titleOverride == nil, lines.count > 1 {
+            candidate = lines[1]
+        } else if pad.titleOverride != nil {
+            candidate = lines[0]
+        } else {
+            candidate = nil
+        }
+        guard let line = candidate else { return nil }
+        return line.count > 80 ? String(line.prefix(79)) + "…" : line
     }
 
     func quit() { NSApp.terminate(nil) }
