@@ -6,6 +6,24 @@ All notable changes to Scratch are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Commands for MacHUD's search bar and Shortcuts page: Show Scratch (`⌃⌥N`), Paste Clipboard to Scratch Inbox (`⌃⌥⇧V`), New Scratch Pad, Append to Scratch Inbox, and Clear Current Scratch Pad (with confirmation).
+- Scratch pads now appear directly in MacHUD's ⌘Space search results (`search` verb).
+
+### Changed
+- MacHUD now manages Scratch's `⌃⌥N` and `⌃⌥⇧V` shortcuts while running; Scratch falls back to its manifest defaults when run standalone (HUDKit contract 0.6).
+
+## [0.3.4] - 2026-11-14
+
+### Changed
+- Updated shared window handling with HUDKit 0.5.3.
+
+## [0.3.3] - 2026-11-14
+
+### Fixed
+- Panels recover onto the current desktop when macOS leaves them on another desktop,
+  while keeping keyboard focus in the app you are using.
+
 ## [0.3.2] - 2026-10-29
 
 ### Fixed

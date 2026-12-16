@@ -11,7 +11,10 @@ lists what Scratch adds.
 
 - Manifest: `Sources/Scratch/Resources/machud.json`: app `xyz.machud.scratch`, socket `scratch`, one panel `pad`
   (`kind: hover`, `order: 1` (first hover button in the MacHUD dock), symbol `note.text`, default 560x400, compact 360x44, capabilities
-  `acceptsFileDrop` and `acceptsTextDrop` (MacHUD uses only the first), settings schema `settings.json`).
+  `acceptsFileDrop` and `acceptsTextDrop` (MacHUD uses only the first), settings schema `settings.json`), plus
+  `commands` (`toggle` with default shortcut `⌃⌥N`, `paste-inbox` with `⌃⌥⇧V`, `new`, `append`, and `clear`
+  with `confirm: true`) and `"search": {"title": "Scratch pads"}`. Shortcuts are registered through
+  `HUDCommandHotKeys` so MacHUD hosts them while running and Scratch falls back to its manifest defaults when standalone.
 - Hover: MacHUD shows the pad while the pointer is over its dock button and hides it on leave.
   Plain `panel show`/`hide`/`toggle` fade in 0.22 s / out 0.18 s (HUDAnimation's durations) and keep
   the last frame. With MacHUD's dock options: the pad rests at the frame `panel frame` last
@@ -48,9 +51,11 @@ lists what Scratch adds.
 | `settings set` | `key=value ...` | validates every value before applying any |
 | `settings schema` | | `{schema}` from `settings.json` |
 | `action append` | `text=`, `id=` (optional), `show=1` (optional) | without `id=`: adds the text to the **inbox** pad under a `--- yyyy-MM-dd HH:mm:ss ---` separator (bottom or top per `inboxPosition`), creating the inbox on first use. With `id=`: appends to that pad on a new line, no separator. Written to disk at once. `show=1` selects the pad and shows the panel briefly without taking focus. Returns `{pad: {...}}` |
-| `action new` | `text=` (optional), `title=` (optional), `show=1` (optional) | creates and selects a pad; `title=` overrides the first-line title. Returns `{pad: {...}}` |
-| `action open` | `id=` | selects the pad and shows the panel |
+| `action new` | `text=` (optional), `title=` (optional), `show=1` (optional), `focus=1` (optional) | creates and selects a pad; `title=` overrides the first-line title. Returns `{pad: {...}}` |
+| `action open` | `id=`, `focus=1` (optional) | selects the pad and shows the panel |
 | `action clear` | `id=` (default: selected pad) | empties the pad's body and keeps the pad; a title derived from the body goes back to "Untitled", an explicit one (`title=`, the Inbox's) stays. One undoable step. Written at once. Returns `{pad: {...}}` |
+| `action paste-inbox` | | appends clipboard text (or file paths) to the Inbox pad and shows the panel briefly when `inboxShowsPanel` is on. Returns `{pad: {...}}` |
+| `search` | `q=` (optional), `limit=` (optional, 1-50) | returns matching pads (`{results: [...]}`) for MacHUD's search bar; opening a row runs `action open id=<pad>` |
 | `action list` | `query=` (optional) | `{count, pads: [...]}`, pinned first then most recently edited; `query=` runs the full-text search |
 | `action get` | `id=` (default: selected pad) | `{pad: {..., body}}` |
 | `action drop` | `paths=` (percent-encoded paths joined with `\|`, `HUDDrop.encode`) | files dropped on MacHUD's dock button, handled like a drop on the panel: one pad per file titled with its name, holding a link to the file plus its contents when it is UTF-8 text under 1 MB (other files: just the link). Missing files are skipped; none left is an error. The last pad is selected. Returns `{count, pads: [...]}` |
