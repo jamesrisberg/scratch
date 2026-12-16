@@ -331,11 +331,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// `panel toggle` with options: parked unparks, otherwise shows or hides (a hide takes
-    /// `to=` from `from=` when MacHUD only named the dock edge).
+    /// `panel toggle` with options: parked unparks, `reason=summon` hides only when already key
+    /// (otherwise focuses the panel, matching `⌃⌥N`), and other toggles flip visibility (a hide
+    /// takes `to=` from `from=` when MacHUD only named the dock edge).
     func toggle(_ transition: HUDPanelTransition) {
         if mode == .parked { return unpark(takeFocus: Self.showPlan(for: transition).takeFocus) }
-        guard isShown else { return show(transition) }
+        let shouldHide = transition.reason == .summon ? (isShown && panel.isKeyWindow) : isShown
+        guard shouldHide else { return show(transition) }
         var t = transition
         if t.to == nil { t.to = t.from }
         hide(t)

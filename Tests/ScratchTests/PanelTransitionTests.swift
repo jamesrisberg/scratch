@@ -155,4 +155,18 @@ final class PanelTransitionTests: XCTestCase {
         settle()
         XCTAssertFalse(controller.panel.isVisible)
     }
+
+    func testSummonToggleFocusesAnUnfocusedVisiblePanelInsteadOfHiding() {
+        _ = hoverShow()
+        settle()
+        XCTAssertTrue(controller.isShown)
+        XCTAssertFalse(controller.panel.isKeyWindow, "hover leaves the panel unfocused")
+
+        // ⌃⌥N via MacHUD / HUDCommandRunner sends `panel toggle reason=summon`:
+        // when the panel is visible but unfocused, it focuses rather than hiding.
+        let reply = send("panel", ["id": "pad", "action": "toggle", "reason": "summon"])
+        XCTAssertEqual(reply["ok"] as? Bool, true)
+        XCTAssertEqual(reply["visible"] as? Bool, true)
+        XCTAssertTrue(controller.isShown)
+    }
 }
