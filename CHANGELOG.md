@@ -6,6 +6,8 @@ All notable changes to Scratch are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-16
+
 ### Added
 - Commands for MacHUD's search bar and Shortcuts page: Show Scratch (`⌃⌥N`), Paste Clipboard to Scratch Inbox (`⌃⌥⇧V`), New Scratch Pad, Append to Scratch Inbox, and Clear Current Scratch Pad (with confirmation).
 - Scratch pads now appear directly in MacHUD's ⌘Space search results (`search` verb).
